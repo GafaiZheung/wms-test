@@ -2,6 +2,9 @@ package com.wms.repository;
 
 import com.wms.entity.Inventory;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -13,7 +16,21 @@ import java.util.Optional;
 @Repository
 public interface InventoryRepository extends JpaRepository<Inventory, Long> {
 
-    Optional<Inventory> findByProductIdAndLocationCode(Long productId, String locationCode);
+    Optional<Inventory> findByProductIdAndLocationId(Long productId, Long locationId);
+
+    boolean existsByProductId(Long productId);
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            INSERT INTO inventory(product_id, location_id, quantity, created_at, updated_at)
+            VALUES (:productId, :locationId, :quantity, CURRENT_TIMESTAMP(3), CURRENT_TIMESTAMP(3))
+            ON DUPLICATE KEY UPDATE
+                quantity = quantity + VALUES(quantity),
+                updated_at = CURRENT_TIMESTAMP(3)
+            """, nativeQuery = true)
+    int addStock(@Param("productId") Long productId,
+                 @Param("locationId") Long locationId,
+                 @Param("quantity") Long quantity);
 
     // TODO: 候选人添加自定义查询方法，支持按 product/sku/location 筛选和分页
     // 提示：可以使用 @Query 写 JPQL，或使用 Specification 动态查询

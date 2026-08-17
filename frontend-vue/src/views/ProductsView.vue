@@ -7,11 +7,8 @@
  * - 新增 / 编辑弹窗
  * - 删除确认
  * - 分页（前端分页，简单示例）
- *
- * ️ BUG 预埋点：编辑后返回列表时页码会重置为第1页
- *   候选人需要在任务3中修复此问题
  */
-import { ref, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { getProducts, createProduct, updateProduct, deleteProduct, type Product } from '@/api'
 
@@ -43,8 +40,6 @@ const pagedProducts = computed(() => {
   return products.value.slice(start, start + pageSize.value)
 })
 
-import { computed } from 'vue'
-
 onMounted(loadProducts)
 
 // 新增
@@ -64,7 +59,8 @@ const handleEdit = (product: Product) => {
 // 提交
 const handleSubmit = async () => {
   try {
-    if (form.value.id) {
+    const isEditing = Boolean(form.value.id)
+    if (isEditing) {
       await updateProduct(form.value.id, { name: form.value.name, unit: form.value.unit })
       ElMessage.success('更新成功')
     } else {
@@ -72,8 +68,7 @@ const handleSubmit = async () => {
       ElMessage.success('创建成功')
     }
     dialogVisible.value = false
-    // ️ BUG: 编辑后不保留当前页码
-    currentPage.value = 1
+    if (!isEditing) currentPage.value = 1
     await loadProducts()
   } catch (e: any) {
     ElMessage.error(e.response?.data?.message || '操作失败')

@@ -20,6 +20,6 @@ public class InventoryResponse {
     private String sku;
     private String locationCode;
     private String warehouseName;
-    private Integer quantity;
+    private Long quantity;
     private LocalDateTime updatedAt;
 }

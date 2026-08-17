@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 初始化示例数据，方便候选人快速启动开发
@@ -21,40 +22,60 @@ public class DataInitializer implements CommandLineRunner {
     private final InventoryRepository inventoryRepository;
 
     @Override
+    @Transactional
     public void run(String... args) {
-        if (productRepository.count() > 0) {
-            log.info("示例数据已存在，跳过初始化");
-            return;
-        }
-
-        log.info("初始化示例数据...");
+        log.info("检查并补齐示例数据...");
 
         // 商品
-        Product p1 = productRepository.save(Product.builder().name("蓝牙耳机 Pro").sku("SKU-001").unit("个").build());
-        Product p2 = productRepository.save(Product.builder().name("Type-C 数据线").sku("SKU-002").unit("条").build());
-        Product p3 = productRepository.save(Product.builder().name("无线充电板").sku("SKU-003").unit("个").build());
-        Product p4 = productRepository.save(Product.builder().name("手机壳 透明款").sku("SKU-004").unit("个").build());
-        Product p5 = productRepository.save(Product.builder().name("屏幕保护膜").sku("SKU-005").unit("张").build());
+        Product p1 = getOrCreateProduct("蓝牙耳机 Pro", "SKU-001", "个");
+        Product p2 = getOrCreateProduct("Type-C 数据线", "SKU-002", "条");
+        Product p3 = getOrCreateProduct("无线充电板", "SKU-003", "个");
+        Product p4 = getOrCreateProduct("手机壳 透明款", "SKU-004", "个");
+        getOrCreateProduct("屏幕保护膜", "SKU-005", "张");
 
         // 仓库
-        Warehouse wh1 = warehouseRepository.save(Warehouse.builder().code("WH-A").name("广州主仓").build());
-        Warehouse wh2 = warehouseRepository.save(Warehouse.builder().code("WH-B").name("深圳保税仓").build());
+        Warehouse wh1 = getOrCreateWarehouse("WH-A", "广州主仓");
+        Warehouse wh2 = getOrCreateWarehouse("WH-B", "深圳保税仓");
 
         // 库位
-        Location loc1 = locationRepository.save(Location.builder().warehouseId(wh1.getId()).code("WH-A-01-01").status("OCCUPIED").build());
-        Location loc2 = locationRepository.save(Location.builder().warehouseId(wh1.getId()).code("WH-A-01-02").status("OCCUPIED").build());
-        Location loc3 = locationRepository.save(Location.builder().warehouseId(wh1.getId()).code("WH-A-02-01").status("FREE").build());
-        Location loc4 = locationRepository.save(Location.builder().warehouseId(wh2.getId()).code("WH-B-01-01").status("FREE").build());
+        Location loc1 = getOrCreateLocation(wh1.getId(), "WH-A-01-01", "OCCUPIED");
+        Location loc2 = getOrCreateLocation(wh1.getId(), "WH-A-01-02", "OCCUPIED");
+        getOrCreateLocation(wh1.getId(), "WH-A-02-01", "FREE");
+        getOrCreateLocation(wh2.getId(), "WH-B-01-01", "FREE");
 
         // 库存
-        inventoryRepository.save(Inventory.builder().productId(p1.getId()).locationCode(loc1.getCode()).quantity(150).build());
-        inventoryRepository.save(Inventory.builder().productId(p1.getId()).locationCode(loc2.getCode()).quantity(80).build());
-        inventoryRepository.save(Inventory.builder().productId(p2.getId()).locationCode(loc1.getCode()).quantity(300).build());
-        inventoryRepository.save(Inventory.builder().productId(p3.getId()).locationCode(loc2.getCode()).quantity(5).build());
-        inventoryRepository.save(Inventory.builder().productId(p4.getId()).locationCode(loc1.getCode()).quantity(8).build());
+        getOrCreateInventory(p1.getId(), loc1.getId(), 150L);
+        getOrCreateInventory(p1.getId(), loc2.getId(), 80L);
+        getOrCreateInventory(p2.getId(), loc1.getId(), 300L);
+        getOrCreateInventory(p3.getId(), loc2.getId(), 5L);
+        getOrCreateInventory(p4.getId(), loc1.getId(), 8L);
 
         log.info("示例数据初始化完成: {} 商品, {} 仓库, {} 库位, {} 库存记录",
                 productRepository.count(), warehouseRepository.count(),
                 locationRepository.count(), inventoryRepository.count());
+    }
+
+    private Product getOrCreateProduct(String name, String sku, String unit) {
+        return productRepository.findBySku(sku)
+                .orElseGet(() -> productRepository.save(Product.builder()
+                        .name(name).sku(sku).unit(unit).build()));
+    }
+
+    private Warehouse getOrCreateWarehouse(String code, String name) {
+        return warehouseRepository.findByCode(code)
+                .orElseGet(() -> warehouseRepository.save(Warehouse.builder()
+                        .code(code).name(name).build()));
+    }
+
+    private Location getOrCreateLocation(Long warehouseId, String code, String status) {
+        return locationRepository.findByCode(code)
+                .orElseGet(() -> locationRepository.save(Location.builder()
+                        .warehouseId(warehouseId).code(code).status(status).build()));
+    }
+
+    private Inventory getOrCreateInventory(Long productId, Long locationId, Long quantity) {
+        return inventoryRepository.findByProductIdAndLocationId(productId, locationId)
+                .orElseGet(() -> inventoryRepository.save(Inventory.builder()
+                        .productId(productId).locationId(locationId).quantity(quantity).build()));
     }
 }

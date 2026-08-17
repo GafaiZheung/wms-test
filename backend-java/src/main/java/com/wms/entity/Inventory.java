@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "inventory", uniqueConstraints = {
-    @UniqueConstraint(columnNames = {"product_id", "location_code"})
+    @UniqueConstraint(name = "uk_inventory_product_location", columnNames = {"product_id", "location_id"})
 })
 @Data
 @NoArgsConstructor
@@ -26,12 +26,12 @@ public class Inventory {
     @Column(name = "product_id", nullable = false)
     private Long productId;
 
-    @Column(name = "location_code", nullable = false, length = 50)
-    private String locationCode;
+    @Column(name = "location_id", nullable = false)
+    private Long locationId;
 
     @Column(nullable = false)
     @Builder.Default
-    private Integer quantity = 0;
+    private Long quantity = 0L;
 
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;

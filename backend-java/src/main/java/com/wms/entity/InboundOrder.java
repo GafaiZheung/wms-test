@@ -4,8 +4,6 @@ import jakarta.persistence.*;
 import lombok.*;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * 入库单主表 — 候选人需要实现创建功能
@@ -25,7 +23,7 @@ public class InboundOrder {
     @Column(name = "order_no", nullable = false, unique = true, length = 50)
     private String orderNo;
 
-    @Column(name = "supplier_name", length = 200)
+    @Column(name = "supplier_name", nullable = false, length = 200)
     private String supplierName;
 
     @Column(length = 20)
@@ -34,9 +32,6 @@ public class InboundOrder {
 
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;
-
-    // 候选人在实现时可按需处理明细关联
-    // @OneToMany(mappedBy = "orderId", cascade = CascadeType.ALL, orphanRemoval = true)
 
     @PrePersist
     protected void onCreate() {
