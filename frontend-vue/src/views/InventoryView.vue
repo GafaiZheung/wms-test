@@ -20,6 +20,7 @@ import {
   type InventoryItem,
   type Warehouse,
 } from '@/api'
+import { buildInventoryQuery, hasInventoryFilters } from '@/utils/inventoryFilters'
 
 const keyword = ref('')
 const warehouseId = ref<number | undefined>()
@@ -37,13 +38,13 @@ const loadInventory = async () => {
   const requestId = ++latestRequestId
   loading.value = true
   try {
-    const res = await getInventory({
-      keyword: keyword.value.trim() || undefined,
+    const res = await getInventory(buildInventoryQuery({
+      keyword: keyword.value,
       warehouseId: warehouseId.value,
-      locationCode: locationCode.value.trim() || undefined,
+      locationCode: locationCode.value,
       page: page.value,
       pageSize: pageSize.value,
-    })
+    }))
     if (requestId === latestRequestId) {
       inventoryList.value = res.data.list
       total.value = res.data.total
@@ -73,7 +74,11 @@ const queryNow = () => {
 }
 
 const resetFilters = () => {
-  const hasFilters = Boolean(keyword.value || warehouseId.value || locationCode.value)
+  const hasFilters = hasInventoryFilters({
+    keyword: keyword.value,
+    warehouseId: warehouseId.value,
+    locationCode: locationCode.value,
+  })
   keyword.value = ''
   warehouseId.value = undefined
   locationCode.value = ''
