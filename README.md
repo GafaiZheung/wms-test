@@ -84,6 +84,7 @@ API 文档：http://localhost:8080/swagger-ui.html
 cd frontend-vue
 npm install
 npm run dev                          # 启动 http://localhost:5173
+npm test                             # 运行 Vitest 单元测试
 ```
 
 ### 前端（React 18）
