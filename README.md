@@ -68,6 +68,8 @@ API 文档自动生成：http://localhost:8000/docs
 
 ### 后端（Java / Spring Boot）
 
+Java 版本默认连接本地 MySQL `wms` 数据库，以及 `127.0.0.1:6379`、无密码的 Redis。Redis 用于出库库存的 Redisson 分布式锁；可通过 `WMS_REDIS_ADDRESS`、`WMS_REDIS_PASSWORD`、`WMS_REDIS_DATABASE` 环境变量覆盖。
+
 ```bash
 cd backend-java
 ./mvnw spring-boot:run               # 启动服务 http://localhost:8080

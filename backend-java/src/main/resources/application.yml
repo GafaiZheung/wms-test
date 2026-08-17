@@ -38,3 +38,16 @@ springdoc:
     path: /api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+# Redisson 单节点配置，可通过环境变量覆盖
+wms:
+  redis:
+    address: ${WMS_REDIS_ADDRESS:redis://127.0.0.1:6379}
+    password: ${WMS_REDIS_PASSWORD:}
+    database: ${WMS_REDIS_DATABASE:0}
+    connect-timeout: 2s
+    command-timeout: 3s
+    connection-minimum-idle-size: 2
+    connection-pool-size: 16
+    lock-wait-time: 2s
+    lock-watchdog-timeout: 30s

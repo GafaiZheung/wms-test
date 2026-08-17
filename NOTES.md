@@ -89,6 +89,68 @@
 - 数据库使用 `location_id`，模板 Java 实体使用 `location_code`：统一改为 `location_id`，并清理 Hibernate 自动更新遗留的字段和错误索引。
 - 首次初始化中途失败会留下部分数据：将示例数据初始化改为事务性、幂等写入，可以安全补齐缺失记录。
 
+## 选做 A：出库单与并发安全扣减
+
+### 功能实现
+
+- 提供 RESTful 接口 `POST /api/outbound-orders`，成功返回 HTTP 201 和统一的 `ApiResponse`；
+- 请求包含客户名称及最多 100 行明细，每行校验商品、库位、正整数数量及库位状态；
+- 使用 `OrderNumberGenerator` 生成 `OUT-YYYYMMDD-XXX` 出库单号；
+- 在同一个 `@Transactional` 事务内保存出库单、明细，扣减库存并写入负数库存流水；任意一行失败会回滚整张单据和此前已经完成的扣减；
+- 库存不足返回 HTTP 409，并包含明细行号、SKU、库位、需求量和最新可用量；
+- 出库明细保存商品名称、SKU、库位编码快照，流水记录扣减前、扣减量、扣减后和来源单号。
+
+### 并发控制方案
+
+本实现采用“Redisson 分布式锁 + MySQL 条件原子更新”的双重保护：
+
+1. 外层 `OutboundOrderLockService` 根据 `productId + locationCode` 生成库存锁键；
+2. 多行明细的锁键先去重、排序，再按固定顺序获取，避免不同请求以相反顺序持锁；
+3. 全部锁使用同一个 2 秒等待预算，超时返回 HTTP 429，不让请求无限等待并占用 Web 线程；
+4. 获取全部锁后，调用独立 Bean `OutboundOrderService` 的 `@Transactional` 方法；
+5. 事务方法返回时 MySQL 已经提交或回滚，外层 `finally` 再按相反顺序释放锁；
+6. 获取锁时不指定固定租期，使用 Redisson watchdog 自动续期，默认配置为 30 秒；
+7. Redis 地址、密码、数据库、连接超时、连接池、锁等待时间和 watchdog 时间均可通过配置或环境变量调整。
+
+锁键格式为 `wms:lock:inventory:{productId}:{locationCode}`。Redis 负责在进入数据库事务前串行化同一库存热点的请求，减少 MySQL 行锁等待和连接占用；不同商品或库位使用不同锁，可以并行出库。
+
+数据库仍保留以下条件原子更新，作为 Redis 锁失效、租约异常或配置错误时的最终防超卖防线：
+
+```sql
+UPDATE inventory
+SET quantity = quantity - :quantity,
+    updated_at = CURRENT_TIMESTAMP(3)
+WHERE product_id = :productId
+  AND location_id = :locationId
+  AND quantity >= :quantity;
+```
+
+`inventory(product_id, location_id)` 是唯一索引，因此 SQL 精确命中一条库存记录。InnoDB 执行更新时会持有该行的排他锁；并发请求等待锁后会基于最新值重新判断 `quantity >= :quantity`。受影响行数为 1 表示扣减成功，为 0 表示库存不存在或不足，从而将“检查库存”和“扣减库存”合并为不可分割的一步，避免先查后改产生的超卖窗口。
+
+库存不足后使用 `SELECT ... FOR UPDATE` 读取最新数量。这是为了避免 MySQL 默认 `REPEATABLE READ` 下普通一致性读返回事务开始时的旧快照，使错误提示中的可用量也保持准确。
+
+选择 Redisson 而不是手写 `SETNX`，是因为 Redisson 提供锁持有者校验、Lua 原子解锁、可重入语义和 watchdog 自动续期，避免固定过期时间短于数据库事务时出现锁提前失效。数据库条件更新仍然保留，因此 Redis 只降低热点竞争，不承担库存正确性的唯一责任。
+
+锁协调层刻意不使用 `@Transactional`。如果在同一个事务方法的 `finally` 中解锁，Spring 代理可能在方法返回后才提交事务，造成 Redis 已解锁而 MySQL 尚未提交；拆成外层锁 Bean 和内层事务 Bean 后，可确保事务完成后才解锁。
+
+### 验证结果
+
+- Java 共 10 个单元测试全部通过，除成功扣减、库存流水及库存不足外，还覆盖锁键排序/去重、事务完成后逆序解锁，以及部分加锁后超时的清理；
+- 使用两个真实并发 HTTP 请求同时扣减同一份 10 件库存：一个返回 HTTP 201，另一个返回 HTTP 409；扣减后数量为 0，没有出现负库存；
+- 失败请求通过锁定读正确报告最新可用量 0；
+- 并发验证完成后已删除临时单据和流水，并将库存数量、更新时间及测试使用的单号流水恢复到验证前状态。
+- Redisson 4.6.1 已实际连接本地 `127.0.0.1:6379`；连续两次库存不足请求均进入业务校验并返回 HTTP 409，验证异常事务结束后锁能正常释放，且未产生订单或库存变更。
+
+### Vue 出库页面
+
+- 新增“出库管理”菜单和 `/outbound` 路由；
+- 支持客户名称、商品搜索、来源仓库与库位级联选择、整数数量及最多 100 行动态明细；
+- 过滤停用库位，并在仓库切换时清空原库位，避免提交不属于当前仓库的库位；
+- 前端禁止同一商品和库位重复出现，提示用户合并数量；
+- 提交前二次确认库存将立即扣减，提交期间禁用重复操作；
+- 后端返回库存不足等业务异常时直接展示具体错误，成功后展示出库单号并重置表单；
+- Vue TypeScript 检查和 Vite 生产构建均通过。
+
 ## 后续可改进项
 
 - 使用 Flyway 管理数据库版本，生产环境关闭 Hibernate `ddl-auto=update`；

@@ -36,6 +36,36 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long> {
                  @Param("quantity") Long quantity);
 
     /**
+     * 条件原子扣减：更新成功表示库存充足，返回 0 表示库存不存在或不足。
+     * MySQL 会对命中的库存行加排他锁，并在并发等待后重新判断 quantity 条件。
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = """
+            UPDATE inventory
+            SET quantity = quantity - :quantity,
+                updated_at = CURRENT_TIMESTAMP(3)
+            WHERE product_id = :productId
+              AND location_id = :locationId
+              AND quantity >= :quantity
+            """, nativeQuery = true)
+    int deductStock(@Param("productId") Long productId,
+                    @Param("locationId") Long locationId,
+                    @Param("quantity") Long quantity);
+
+    /**
+     * 库存不足后读取最新已提交数量，避免 REPEATABLE READ 的一致性快照返回旧值。
+     */
+    @Query(value = """
+            SELECT quantity
+            FROM inventory
+            WHERE product_id = :productId
+              AND location_id = :locationId
+            FOR UPDATE
+            """, nativeQuery = true)
+    Optional<Long> findCurrentQuantityForUpdate(@Param("productId") Long productId,
+                                                @Param("locationId") Long locationId);
+
+    /**
      * 一次 JOIN 返回页面所需数据，避免先查库存再逐行查询关联信息。
      */
     @Query(value = """
