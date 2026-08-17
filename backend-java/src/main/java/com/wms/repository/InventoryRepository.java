@@ -1,6 +1,9 @@
 package com.wms.repository;
 
 import com.wms.entity.Inventory;
+import com.wms.repository.projection.InventoryView;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -32,6 +35,42 @@ public interface InventoryRepository extends JpaRepository<Inventory, Long> {
                  @Param("locationId") Long locationId,
                  @Param("quantity") Long quantity);
 
-    // TODO: 候选人添加自定义查询方法，支持按 product/sku/location 筛选和分页
-    // 提示：可以使用 @Query 写 JPQL，或使用 Specification 动态查询
+    /**
+     * 一次 JOIN 返回页面所需数据，避免先查库存再逐行查询关联信息。
+     */
+    @Query(value = """
+            SELECT i.product_id AS productId,
+                   p.name AS productName,
+                   p.sku AS sku,
+                   l.code AS locationCode,
+                   w.name AS warehouseName,
+                   i.quantity AS quantity,
+                   i.updated_at AS updatedAt
+            FROM inventory i
+            INNER JOIN products p ON p.id = i.product_id
+            INNER JOIN locations l ON l.id = i.location_id
+            INNER JOIN warehouses w ON w.id = l.warehouse_id
+            WHERE (:keyword IS NULL
+                   OR p.name LIKE CONCAT('%', :keyword, '%')
+                   OR p.sku LIKE CONCAT('%', :keyword, '%'))
+              AND (:warehouseId IS NULL OR l.warehouse_id = :warehouseId)
+              AND (:locationCode IS NULL OR l.code LIKE CONCAT(:locationCode, '%'))
+            ORDER BY i.updated_at DESC, i.id DESC
+            """,
+            countQuery = """
+            SELECT COUNT(*)
+            FROM inventory i
+            INNER JOIN products p ON p.id = i.product_id
+            INNER JOIN locations l ON l.id = i.location_id
+            WHERE (:keyword IS NULL
+                   OR p.name LIKE CONCAT('%', :keyword, '%')
+                   OR p.sku LIKE CONCAT('%', :keyword, '%'))
+              AND (:warehouseId IS NULL OR l.warehouse_id = :warehouseId)
+              AND (:locationCode IS NULL OR l.code LIKE CONCAT(:locationCode, '%'))
+            """,
+            nativeQuery = true)
+    Page<InventoryView> searchInventory(@Param("keyword") String keyword,
+                                        @Param("warehouseId") Long warehouseId,
+                                        @Param("locationCode") String locationCode,
+                                        Pageable pageable);
 }

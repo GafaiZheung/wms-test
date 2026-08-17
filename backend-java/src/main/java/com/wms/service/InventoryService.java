@@ -1,6 +1,7 @@
 package com.wms.service;
 
 import com.wms.common.BusinessException;
+import com.wms.common.PageResult;
 import com.wms.dto.InboundOrderCreateRequest;
 import com.wms.dto.InboundOrderResponse;
 import com.wms.dto.InventoryResponse;
@@ -14,17 +15,17 @@ import com.wms.repository.InboundOrderItemRepository;
 import com.wms.repository.InboundOrderRepository;
 import com.wms.repository.InventoryRepository;
 import com.wms.repository.LocationRepository;
-import com.wms.repository.OrderSequenceRepository;
 import com.wms.repository.ProductRepository;
 import com.wms.repository.StockMovementRepository;
+import com.wms.repository.projection.InventoryView;
+import com.wms.util.OrderNumberGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 
-import java.time.LocalDate;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,15 +54,13 @@ import java.util.List;
 @RequiredArgsConstructor
 public class InventoryService {
 
-    private static final DateTimeFormatter ORDER_DATE_FORMAT = DateTimeFormatter.BASIC_ISO_DATE;
-
     private final InventoryRepository inventoryRepository;
     private final InboundOrderRepository inboundOrderRepository;
     private final InboundOrderItemRepository inboundOrderItemRepository;
     private final ProductRepository productRepository;
     private final LocationRepository locationRepository;
-    private final OrderSequenceRepository orderSequenceRepository;
     private final StockMovementRepository stockMovementRepository;
+    private final OrderNumberGenerator orderNumberGenerator;
 
     /**
      * 入库单创建 — 候选人实现
@@ -70,7 +69,7 @@ public class InventoryService {
     public InboundOrderResponse createInboundOrder(InboundOrderCreateRequest request) {
         String supplierName = request.getSupplierName().trim();
         List<ResolvedInboundItem> resolvedItems = resolveAndValidateItems(request.getItems());
-        String orderNo = nextInboundOrderNo();
+        String orderNo = orderNumberGenerator.nextInboundOrderNo();
 
         InboundOrder order = inboundOrderRepository.save(InboundOrder.builder()
                 .orderNo(orderNo)
@@ -162,29 +161,54 @@ public class InventoryService {
         return resolvedItems;
     }
 
-    private String nextInboundOrderNo() {
-        LocalDate today = LocalDate.now();
-        try {
-            orderSequenceRepository.increment("IN", today);
-        } catch (DataIntegrityViolationException exception) {
-            throw new BusinessException("今日入库单数量已达到999张上限");
-        }
-        long sequence = orderSequenceRepository.currentConnectionSequence();
-        if (sequence < 1 || sequence > 999) {
-            throw new BusinessException("今日入库单数量已达到999张上限");
-        }
-        return "IN-" + today.format(ORDER_DATE_FORMAT) + "-" + String.format("%03d", sequence);
-    }
-
     private record ResolvedInboundItem(Product product, Location location, long quantity) {
     }
 
     /**
      * 库存查询 — 候选人实现
      */
-    public List<InventoryResponse> queryInventory(String keyword, Long warehouseId,
-                                                   int page, int pageSize) {
-        // TODO: 候选人实现
-        throw new UnsupportedOperationException("请实现库存查询功能（任务2）");
+    @Transactional(readOnly = true)
+    public PageResult<InventoryResponse> queryInventory(String keyword, Long warehouseId,
+                                                         String locationCode,
+                                                         int page, int pageSize) {
+        if (page < 1) {
+            throw new BusinessException("page 必须大于等于 1");
+        }
+        if (pageSize < 1 || pageSize > 100) {
+            throw new BusinessException("pageSize 必须在 1 到 100 之间");
+        }
+        if (warehouseId != null && warehouseId < 1) {
+            throw new BusinessException("warehouseId 必须为正整数");
+        }
+
+        String normalizedKeyword = normalizeFilter(keyword);
+        String normalizedLocationCode = normalizeFilter(locationCode);
+        Page<InventoryView> result = inventoryRepository.searchInventory(
+                normalizedKeyword,
+                warehouseId,
+                normalizedLocationCode,
+                PageRequest.of(page - 1, pageSize)
+        );
+
+        List<InventoryResponse> list = result.getContent().stream()
+                .map(item -> InventoryResponse.builder()
+                        .productId(item.getProductId())
+                        .productName(item.getProductName())
+                        .sku(item.getSku())
+                        .locationCode(item.getLocationCode())
+                        .warehouseName(item.getWarehouseName())
+                        .quantity(item.getQuantity())
+                        .updatedAt(item.getUpdatedAt())
+                        .build())
+                .toList();
+        return new PageResult<>(list, result.getTotalElements(), page, pageSize);
+    }
+
+    private String normalizeFilter(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }
